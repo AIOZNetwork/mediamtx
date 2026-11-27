@@ -2,6 +2,7 @@ package hlss3uploader
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -149,4 +150,47 @@ func TestDePINStorageProvider_WaitReady(t *testing.T) {
 	}
 	err := provider.WaitReady(context.Background(), "00000000-0000-0000-0000-000000000002")
 	require.NoError(t, err)
+}
+
+func TestDePINStorageProvider_DeleteFile_RejectsAnInvalidFileID(t *testing.T) {
+	provider := &DePINStorageProvider{contractID: "00000000-0000-0000-0000-000000000001"}
+
+	err := provider.DeleteFile(context.Background(), "not-a-uuid")
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "invalid file ID")
+}
+
+// A provider with no client (never connected) must say so, not panic: the
+// segment writer calls this on its failure path.
+func TestDePINStorageProvider_DeleteFile_NoClientIsAnErrorNotAPanic(t *testing.T) {
+	provider := &DePINStorageProvider{contractID: "00000000-0000-0000-0000-000000000001"}
+
+	require.NotPanics(t, func() {
+		err := provider.DeleteFile(context.Background(), "00000000-0000-0000-0000-000000000002")
+		require.Error(t, err)
+	})
+}
+
+// A file that is already gone is deleted: running a delete twice is safe.
+func TestDePINStorageProvider_DeleteFile_NotFoundCountsAsDone(t *testing.T) {
+	provider := &DePINStorageProvider{
+		contractID: "00000000-0000-0000-0000-000000000001",
+		deleteFileFn: func(context.Context, string) error {
+			return errors.New("sdk: delete file: rpc error: file not found")
+		},
+	}
+
+	require.NoError(t, provider.DeleteFile(context.Background(), "00000000-0000-0000-0000-000000000002"))
+}
+
+func TestDePINStorageProvider_DeleteFile_OtherErrorsAreReturned(t *testing.T) {
+	provider := &DePINStorageProvider{
+		contractID: "00000000-0000-0000-0000-000000000001",
+		deleteFileFn: func(context.Context, string) error {
+			return errors.New("sdk: delete file: connection reset")
+		},
+	}
+
+	require.Error(t, provider.DeleteFile(context.Background(), "00000000-0000-0000-0000-000000000002"))
 }

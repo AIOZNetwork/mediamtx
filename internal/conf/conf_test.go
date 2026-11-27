@@ -1142,3 +1142,25 @@ func TestHLSWatchBillOnce(t *testing.T) {
 		require.False(t, c.HLSWatchBillOnce)
 	})
 }
+
+func TestRecordSegmentCDN(t *testing.T) {
+	t.Run("off by default", func(t *testing.T) {
+		c, _, err := Load(createTempFile(t, []byte("{}")), nil, nil)
+		require.NoError(t, err)
+		require.False(t, c.RecordSegmentCDN)
+	})
+
+	t.Run("on from the file", func(t *testing.T) {
+		c, _, err := Load(createTempFile(t, []byte("recordSegmentCDN: yes\n")), nil, nil)
+		require.NoError(t, err)
+		require.True(t, c.RecordSegmentCDN)
+	})
+
+	t.Run("on from the environment", func(t *testing.T) {
+		t.Setenv("MTX_RECORDSEGMENTCDN", "yes")
+
+		c, _, err := Load(createTempFile(t, []byte("{}")), nil, nil)
+		require.NoError(t, err)
+		require.True(t, c.RecordSegmentCDN)
+	})
+}

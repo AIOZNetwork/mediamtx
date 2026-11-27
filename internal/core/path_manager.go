@@ -17,6 +17,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/externalcmd"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/metrics"
+	"github.com/bluenviron/mediamtx/internal/segmentcdn"
 	"github.com/bluenviron/mediamtx/internal/servers/hls"
 )
 
@@ -91,6 +92,7 @@ type pathManager struct {
 	authManager        pathManagerAuthManager
 	externalCmdPool    *externalcmd.Pool
 	dvrService         *dvr.Service
+	segmentCDN         *segmentcdn.Service
 	metrics            *metrics.Metrics
 	parent             pathManagerParent
 
@@ -533,6 +535,7 @@ func (pm *pathManager) createPath(
 		wg:                 &pm.wg,
 		externalCmdPool:    pm.externalCmdPool,
 		dvrService:         pm.dvrService,
+		segmentCDN:         pm.segmentCDN,
 		parent:             pm,
 	}
 	pa.initialize()

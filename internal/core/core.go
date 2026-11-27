@@ -36,6 +36,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/pprof"
 	"github.com/bluenviron/mediamtx/internal/recordcleaner"
 	"github.com/bluenviron/mediamtx/internal/rlimit"
+	"github.com/bluenviron/mediamtx/internal/segmentcdn"
 	"github.com/bluenviron/mediamtx/internal/servers/hls"
 	"github.com/bluenviron/mediamtx/internal/servers/moq"
 	"github.com/bluenviron/mediamtx/internal/servers/rtmp"
@@ -226,6 +227,7 @@ type Core struct {
 	recordCleaner   *recordcleaner.Cleaner
 	playbackServer  *playback.Server
 	dvrService      *dvr.Service
+	segmentCDN      *segmentcdn.Service
 	watchCounter    *watchusage.Counter
 	pathManager     *pathManager
 	rtspServer      *rtsp.Server
@@ -697,6 +699,10 @@ func (p *Core) createResources(initial bool) error {
 		p.dvrService.SegmentCount = currentConf.HLSSegmentCount
 	}
 
+	if p.segmentCDN == nil && currentConf.RecordSegmentCDN {
+		p.segmentCDN = p.newSegmentCDN(currentConf)
+	}
+
 	if p.pathManager == nil {
 		rtpMaxPayloadSize := getRTPMaxPayloadSize(currentConf.UDPMaxPayloadSize, currentConf.RTSPEncryption)
 
@@ -717,6 +723,7 @@ func (p *Core) createResources(initial bool) error {
 			authManager:        p.authManager,
 			externalCmdPool:    p.externalCmdPool,
 			dvrService:         p.dvrService,
+			segmentCDN:         p.segmentCDN,
 			metrics:            p.metrics,
 			parent:             p,
 		}
@@ -1158,6 +1165,7 @@ func (p *Core) closeResources(newConf *conf.Conf) {
 		newConf.WriteQueueSize != currentConf.WriteQueueSize ||
 		newConf.UDPReadBufferSize != currentConf.UDPReadBufferSize ||
 		newConf.UDPMaxPayloadSize != currentConf.UDPMaxPayloadSize ||
+		segmentCDNChanged(currentConf, newConf) ||
 		closeMetrics ||
 		closeAuthManager ||
 		closeLogger
@@ -1458,6 +1466,13 @@ func (p *Core) closeResources(newConf *conf.Conf) {
 		p.dvrService = nil
 	}
 
+	// The writer is built from the storage settings and the record path, so a
+	// change of any of them rebuilds it (Close finishes the uploads in flight).
+	if p.segmentCDN != nil && (newConf == nil || segmentCDNChanged(currentConf, newConf)) {
+		p.segmentCDN.Close()
+		p.segmentCDN = nil
+	}
+
 	if closePPROF && p.pprof != nil {
 		p.pprof.Close()
 		p.pprof = nil
@@ -1669,4 +1684,74 @@ func watchCounterOrNil(c *watchusage.Counter) hls.WatchCounter {
 		return nil
 	}
 	return c
+}
+
+// segmentCDNChanged says whether the CDN upload of recorded segments must be
+// rebuilt: the switch, the storage it writes to, or the folder it watches.
+func segmentCDNChanged(oldConf, newConf *conf.Conf) bool {
+	return newConf.RecordSegmentCDN != oldConf.RecordSegmentCDN ||
+		newConf.StorageProvider != oldConf.StorageProvider ||
+		newConf.DePINIdentityDir != oldConf.DePINIdentityDir ||
+		newConf.DePINCoordPeerURL != oldConf.DePINCoordPeerURL ||
+		newConf.DePINPieceKeyPath != oldConf.DePINPieceKeyPath ||
+		newConf.PathDefaults.RecordPath != oldConf.PathDefaults.RecordPath
+}
+
+// newSegmentCDN starts the CDN upload of recorded segments, or returns nil and
+// says why in the log: a recording must never be lost to a bad setting, so a
+// setting that cannot work leaves the segments on disk, as before.
+func (p *Core) newSegmentCDN(currentConf *conf.Conf) *segmentcdn.Service {
+	if database.DB == nil {
+		p.Log(logger.Warn, "recordSegmentCDN is on but there is no database; segments stay on disk")
+
+		return nil
+	}
+
+	root, err := segmentcdn.RootOf(currentConf.PathDefaults.RecordPath)
+	if err != nil {
+		p.Log(logger.Warn, "recordSegmentCDN is on but %v; segments stay on disk", err)
+
+		return nil
+	}
+
+	base := hlss3uploader.StorageConfig{
+		Provider:          currentConf.StorageProvider,
+		Prefix:            currentConf.S3Prefix,
+		DePINIdentityDir:  currentConf.DePINIdentityDir,
+		DePINCoordPeerURL: currentConf.DePINCoordPeerURL,
+		DePINPieceKeyPath: currentConf.DePINPieceKeyPath,
+		DePINLinkEndpoint: currentConf.DePINLinkEndpoint,
+	}
+
+	selector := hlss3uploader.NewProviderSelector()
+	providers := segmentcdn.NewProviderCache(base, selector.Select)
+
+	// Fail now, not on the first segment: a provider that cannot delete one file
+	// is refused here and the recordings stay on disk.
+	if _, err := providers.Get(context.Background(), "_probe"); err != nil {
+		p.Log(logger.Warn, "recordSegmentCDN is on but %v; segments stay on disk", err)
+		providers.CloseAll()
+
+		return nil
+	}
+
+	providers.CloseAll()
+
+	ledger := repository.NewLiveRecordingSegmentRepository(database.DB)
+
+	svc := &segmentcdn.Service{
+		Writer: &segmentcdn.Writer{
+			Uploader: func(ctx context.Context, stream string) (segmentcdn.Uploader, error) {
+				return providers.Get(ctx, stream)
+			},
+			Ledger: ledger,
+		},
+		Root:      root,
+		Providers: providers,
+	}
+	svc.Start()
+
+	p.Log(logger.Info, "recorded segments are sent to the CDN (folder %s)", root)
+
+	return svc
 }

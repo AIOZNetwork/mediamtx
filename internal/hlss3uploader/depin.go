@@ -49,6 +49,9 @@ type DePINStorageProvider struct {
 
 	// contractKey is the depinContractCache key of contractID.
 	contractKey string
+
+	// deleteFileFn replaces the SDK call in tests.
+	deleteFileFn func(ctx context.Context, fileID string) error
 }
 
 // depinContracts caches one storage contract per stream key so a muxer
@@ -238,6 +241,42 @@ func (p *DePINStorageProvider) DeleteFolder(ctx context.Context, prefix string) 
 		return fmt.Errorf("depin: delete contract: %w", err)
 	}
 	depinContractCache.clear(p.contractKey)
+	return nil
+}
+
+// DeleteFile deletes one file by the id UploadFile returned. A file that is
+// already gone counts as deleted, so it is safe to run twice.
+func (p *DePINStorageProvider) DeleteFile(ctx context.Context, fileID string) error {
+	var err error
+
+	switch {
+	case p.deleteFileFn != nil:
+		err = p.deleteFileFn(ctx, fileID)
+	default:
+		id, parseErr := uplinksdk.ParseUUID(fileID)
+		if parseErr != nil {
+			return fmt.Errorf("depin: delete rejected: invalid file ID %q: %w", fileID, parseErr)
+		}
+
+		if p.client == nil {
+			return fmt.Errorf("depin: delete %s: no client", fileID)
+		}
+
+		err = p.client.DeleteFile(ctx, id)
+	}
+
+	if err != nil && !isDePINNotFound(err) {
+		return fmt.Errorf("depin: delete file %s: %w", fileID, err)
+	}
+
+	p.keyToUUID.Range(func(key, value any) bool {
+		if value == fileID {
+			p.keyToUUID.Delete(key)
+		}
+
+		return true
+	})
+
 	return nil
 }
 
