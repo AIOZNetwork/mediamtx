@@ -407,3 +407,38 @@ func TestSweep_FindsASegmentInANestedStreamPath(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, row, "a recordPath with a slash in %path is kept whole as the stream")
 }
+
+// The API marks a row consumed once it has joined the recording and deleted the CDN
+// files. The local .mp4 is still on disk for recordDeleteAfter, so a file whose row
+// says consumed must not be uploaded again: that put every segment back on the CDN.
+func TestSweep_SkipsASegmentTheAPIHasConsumed(t *testing.T) {
+	c := &clock{now: time.Now()}
+	up, ledger := &fakeUploader{}, &memLedger{}
+	sw, root := newSweeper(t, up, ledger, c)
+	oldSegment(t, filepath.Join(root, "live1", "a.mp4"), c, 100)
+	require.NoError(t, sw.SweepOnce(context.Background()))
+	require.Equal(t, 1, up.uploadCount())
+
+	row, err := ledger.Get("live1", "a.mp4")
+	require.NoError(t, err)
+	row.Status, row.FileID = StatusConsumed, ""
+	require.NoError(t, ledger.Save(*row))
+
+	require.NoError(t, sw.SweepOnce(context.Background()))
+
+	require.Equal(t, 1, up.uploadCount(), "a consumed segment is not uploaded again")
+}
+
+// The recorder's own callback can also see a segment again (a restarted stream
+// server records its folder anew). Same rule.
+func TestRecord_ASegmentTheAPIHasConsumedIsNotUploadedAgain(t *testing.T) {
+	up, ledger := &fakeUploader{}, &memLedger{}
+	w := newWriter(up, ledger)
+	path := filepath.Join(t.TempDir(), "live1", "a.mp4")
+	writeSegment(t, path, 100)
+	require.NoError(t, ledger.Save(Segment{Stream: "live1", Name: "a.mp4", Status: StatusConsumed}))
+
+	require.NoError(t, w.Record(context.Background(), "live1", path, time.Second))
+
+	require.Zero(t, up.uploadCount())
+}

@@ -73,3 +73,43 @@ func TestSegmentCDNChanged(t *testing.T) {
 		require.True(t, segmentCDNChanged(base, &changed), name)
 	}
 }
+
+// The provider is built from the same settings the HLS uploader's is. A setting
+// left out here (the CDN endpoint, the S3 keys) reaches a provider that needs it
+// as an empty string, and it refuses to start, which leaves the recordings on disk
+// with a log line nobody reads until the day they are missed.
+func TestSegmentCDNStorageConfigCarriesEverySetting(t *testing.T) {
+	c := &conf.Conf{
+		StorageProvider:    "p",
+		S3Prefix:           "prefix",
+		S3Endpoint:         "s3-endpoint",
+		S3Bucket:           "bucket",
+		S3Region:           "region",
+		S3AccessKeyID:      "key",
+		S3SecretAccessKey:  "secret",
+		DePINIdentityDir:   "identity",
+		DePINCoordPeerURL:  "peer",
+		DePINPieceKeyPath:  "piece",
+		DePINLinkEndpoint:  "link",
+		CDNEndpoint:        "cdn-endpoint",
+		CDNHubURL:          "hub",
+		CDNBusinessAddress: "0xabc",
+	}
+
+	got := segmentStorageConfig(c)
+
+	require.Equal(t, "p", got.Provider)
+	require.Equal(t, "prefix", got.Prefix)
+	require.Equal(t, "s3-endpoint", got.Endpoint)
+	require.Equal(t, "bucket", got.Bucket)
+	require.Equal(t, "region", got.Region)
+	require.Equal(t, "key", got.AccessKeyID)
+	require.Equal(t, "secret", got.SecretAccessKey)
+	require.Equal(t, "identity", got.DePINIdentityDir)
+	require.Equal(t, "peer", got.DePINCoordPeerURL)
+	require.Equal(t, "piece", got.DePINPieceKeyPath)
+	require.Equal(t, "link", got.DePINLinkEndpoint)
+	require.Equal(t, "cdn-endpoint", got.CDNEndpoint)
+	require.Equal(t, "hub", got.CDNHubURL)
+	require.Equal(t, "0xabc", got.CDNBusinessAddress)
+}

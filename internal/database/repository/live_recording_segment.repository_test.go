@@ -118,3 +118,20 @@ func TestRecordingSegmentSavedTwiceConcurrentlyIsOneRow(t *testing.T) {
 func TestNewLiveRecordingSegmentRepositoryWithoutADatabaseIsNil(t *testing.T) {
 	require.Nil(t, NewLiveRecordingSegmentRepository(nil))
 }
+
+// consumed is a final state like uploaded: a late try for the same segment must not
+// bring it back to pending, or the sweeper would upload the file again.
+func TestRecordingSegmentConsumedIsNeverMovedBack(t *testing.T) {
+	repo := NewLiveRecordingSegmentRepository(recordingTestDB(t))
+	require.NoError(t, repo.Save(segmentcdn.Segment{
+		Stream: "repotest-c", Name: "z.mp4", Status: segmentcdn.StatusConsumed,
+	}))
+
+	require.NoError(t, repo.Save(segmentcdn.Segment{
+		Stream: "repotest-c", Name: "z.mp4", Status: segmentcdn.StatusPending, Attempts: 1,
+	}))
+
+	got, err := repo.Get("repotest-c", "z.mp4")
+	require.NoError(t, err)
+	require.Equal(t, segmentcdn.StatusConsumed, got.Status)
+}

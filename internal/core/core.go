@@ -1697,6 +1697,28 @@ func segmentCDNChanged(oldConf, newConf *conf.Conf) bool {
 		newConf.PathDefaults.RecordPath != oldConf.PathDefaults.RecordPath
 }
 
+// segmentStorageConfig is the storage the recorded segments go to: the same
+// settings the HLS uploader builds its provider from. Leaving one out hands a
+// provider that needs it an empty string, and it refuses to start.
+func segmentStorageConfig(c *conf.Conf) hlss3uploader.StorageConfig {
+	return hlss3uploader.StorageConfig{
+		Provider:           c.StorageProvider,
+		Prefix:             c.S3Prefix,
+		Endpoint:           c.S3Endpoint,
+		Bucket:             c.S3Bucket,
+		Region:             c.S3Region,
+		AccessKeyID:        c.S3AccessKeyID,
+		SecretAccessKey:    c.S3SecretAccessKey,
+		DePINIdentityDir:   c.DePINIdentityDir,
+		DePINCoordPeerURL:  c.DePINCoordPeerURL,
+		DePINPieceKeyPath:  c.DePINPieceKeyPath,
+		DePINLinkEndpoint:  c.DePINLinkEndpoint,
+		CDNEndpoint:        c.CDNEndpoint,
+		CDNHubURL:          c.CDNHubURL,
+		CDNBusinessAddress: c.CDNBusinessAddress,
+	}
+}
+
 // newSegmentCDN starts the CDN upload of recorded segments, or returns nil and
 // says why in the log: a recording must never be lost to a bad setting, so a
 // setting that cannot work leaves the segments on disk, as before.
@@ -1714,14 +1736,7 @@ func (p *Core) newSegmentCDN(currentConf *conf.Conf) *segmentcdn.Service {
 		return nil
 	}
 
-	base := hlss3uploader.StorageConfig{
-		Provider:          currentConf.StorageProvider,
-		Prefix:            currentConf.S3Prefix,
-		DePINIdentityDir:  currentConf.DePINIdentityDir,
-		DePINCoordPeerURL: currentConf.DePINCoordPeerURL,
-		DePINPieceKeyPath: currentConf.DePINPieceKeyPath,
-		DePINLinkEndpoint: currentConf.DePINLinkEndpoint,
-	}
+	base := segmentStorageConfig(currentConf)
 
 	selector := hlss3uploader.NewProviderSelector()
 	providers := segmentcdn.NewProviderCache(base, selector.Select)

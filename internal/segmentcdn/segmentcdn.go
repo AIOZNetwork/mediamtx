@@ -30,6 +30,10 @@ const (
 	StatusPending  = "pending"  // not stored yet, will be tried again
 	StatusUploaded = "uploaded" // on the CDN, FileID says where
 	StatusFailed   = "failed"   // out of tries, the local file is kept
+	// StatusConsumed: the API joined the recording, handed it on and deleted the CDN
+	// file. The row stays because the local file is still on this disk and a file
+	// with no row looks like a segment never uploaded.
+	StatusConsumed = "consumed"
 )
 
 // Segment is one row of live_recording_segments.
@@ -128,7 +132,7 @@ func (w *Writer) Record(
 
 	if existing, err := w.Ledger.Get(stream, name); err != nil {
 		return fmt.Errorf("read the ledger: %w", err)
-	} else if existing != nil && existing.Status == StatusUploaded {
+	} else if existing != nil && (existing.Status == StatusUploaded || existing.Status == StatusConsumed) {
 		return nil
 	}
 
@@ -281,7 +285,7 @@ func (s *Sweeper) trySegment(ctx context.Context, stream, segmentPath string, _ 
 	}
 
 	if row != nil {
-		if row.Status == StatusUploaded || row.Status == StatusFailed {
+		if row.Status == StatusUploaded || row.Status == StatusFailed || row.Status == StatusConsumed {
 			return
 		}
 

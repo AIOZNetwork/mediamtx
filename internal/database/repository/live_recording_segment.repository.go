@@ -53,8 +53,8 @@ func (r *LiveRecordingSegmentRepository) Get(stream, name string) (*segmentcdn.S
 	}, nil
 }
 
-// Save upserts the segment on (stream, segment_name). An 'uploaded' row is never
-// moved back to another status: a late failed try of a segment another process
+// Save upserts the segment on (stream, segment_name). An 'uploaded' or 'consumed'
+// row is never moved back to another status: a late failed try of a segment another process
 // already stored must not hide it.
 func (r *LiveRecordingSegmentRepository) Save(seg segmentcdn.Segment) error {
 	row := models.LiveRecordingSegment{
@@ -72,13 +72,13 @@ func (r *LiveRecordingSegmentRepository) Save(seg segmentcdn.Segment) error {
 	return r.db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "stream"}, {Name: "segment_name"}},
 		DoUpdates: clause.Assignments(map[string]any{
-			"file_id":         gorm.Expr("CASE WHEN live_recording_segments.status = 'uploaded' THEN live_recording_segments.file_id ELSE EXCLUDED.file_id END"),
-			"size_bytes":      gorm.Expr("CASE WHEN live_recording_segments.status = 'uploaded' THEN live_recording_segments.size_bytes ELSE EXCLUDED.size_bytes END"),
-			"duration_ms":     gorm.Expr("CASE WHEN live_recording_segments.status = 'uploaded' THEN live_recording_segments.duration_ms ELSE EXCLUDED.duration_ms END"),
-			"status":          gorm.Expr("CASE WHEN live_recording_segments.status = 'uploaded' THEN 'uploaded' ELSE EXCLUDED.status END"),
-			"attempts":        gorm.Expr("CASE WHEN live_recording_segments.status = 'uploaded' THEN live_recording_segments.attempts ELSE EXCLUDED.attempts END"),
-			"next_attempt_at": gorm.Expr("CASE WHEN live_recording_segments.status = 'uploaded' THEN NULL ELSE EXCLUDED.next_attempt_at END"),
-			"last_error":      gorm.Expr("CASE WHEN live_recording_segments.status = 'uploaded' THEN '' ELSE EXCLUDED.last_error END"),
+			"file_id":         gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN live_recording_segments.file_id ELSE EXCLUDED.file_id END"),
+			"size_bytes":      gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN live_recording_segments.size_bytes ELSE EXCLUDED.size_bytes END"),
+			"duration_ms":     gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN live_recording_segments.duration_ms ELSE EXCLUDED.duration_ms END"),
+			"status":          gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN live_recording_segments.status ELSE EXCLUDED.status END"),
+			"attempts":        gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN live_recording_segments.attempts ELSE EXCLUDED.attempts END"),
+			"next_attempt_at": gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN NULL ELSE EXCLUDED.next_attempt_at END"),
+			"last_error":      gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN '' ELSE EXCLUDED.last_error END"),
 			"updated_at":      gorm.Expr("now()"),
 		}),
 	}).Create(&row).Error
