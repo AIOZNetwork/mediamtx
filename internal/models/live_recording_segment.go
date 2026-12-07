@@ -9,6 +9,7 @@ type LiveRecordingSegment struct {
 	Stream        string     `gorm:"column:stream;primaryKey"`
 	SegmentName   string     `gorm:"column:segment_name;primaryKey"`
 	FileID        string     `gorm:"column:file_id"`
+	CDNOffset     *int64     `gorm:"column:cdn_offset"`
 	SizeBytes     int64      `gorm:"column:size_bytes"`
 	DurationMS    int64      `gorm:"column:duration_ms"`
 	Status        string     `gorm:"column:status"`

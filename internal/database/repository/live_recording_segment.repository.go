@@ -44,6 +44,7 @@ func (r *LiveRecordingSegmentRepository) Get(stream, name string) (*segmentcdn.S
 		Stream:        row.Stream,
 		Name:          row.SegmentName,
 		FileID:        row.FileID,
+		CDNOffset:     row.CDNOffset,
 		SizeBytes:     row.SizeBytes,
 		DurationMS:    row.DurationMS,
 		Status:        row.Status,
@@ -61,6 +62,7 @@ func (r *LiveRecordingSegmentRepository) Save(seg segmentcdn.Segment) error {
 		Stream:        seg.Stream,
 		SegmentName:   seg.Name,
 		FileID:        seg.FileID,
+		CDNOffset:     seg.CDNOffset,
 		SizeBytes:     seg.SizeBytes,
 		DurationMS:    seg.DurationMS,
 		Status:        seg.Status,
@@ -73,6 +75,7 @@ func (r *LiveRecordingSegmentRepository) Save(seg segmentcdn.Segment) error {
 		Columns: []clause.Column{{Name: "stream"}, {Name: "segment_name"}},
 		DoUpdates: clause.Assignments(map[string]any{
 			"file_id":         gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN live_recording_segments.file_id ELSE EXCLUDED.file_id END"),
+			"cdn_offset":      gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN live_recording_segments.cdn_offset ELSE EXCLUDED.cdn_offset END"),
 			"size_bytes":      gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN live_recording_segments.size_bytes ELSE EXCLUDED.size_bytes END"),
 			"duration_ms":     gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN live_recording_segments.duration_ms ELSE EXCLUDED.duration_ms END"),
 			"status":          gorm.Expr("CASE WHEN live_recording_segments.status IN ('uploaded', 'consumed') THEN live_recording_segments.status ELSE EXCLUDED.status END"),

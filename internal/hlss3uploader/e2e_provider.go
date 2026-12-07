@@ -66,6 +66,16 @@ func (p *e2eProvider) UploadFile(ctx context.Context, localPath, remoteKey, _ st
 	return out.FileID, nil
 }
 
+// uploadRaw stores the bytes as a standalone object in cdn-local.
+func (p *e2eProvider) UploadFileWithOffset(ctx context.Context, localPath, remoteKey, contentType string) (string, *int64, error) {
+	id, err := p.UploadFile(ctx, localPath, remoteKey, contentType)
+	if err != nil {
+		return "", nil, err
+	}
+	var offset int64
+	return id, &offset, nil
+}
+
 func (p *e2eProvider) DeleteFile(ctx context.Context, fileID string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete,
 		fmt.Sprintf("%s/endFileRecord?file_record_id=%s", p.endpoint, url.QueryEscape(fileID)), nil)

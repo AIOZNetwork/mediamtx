@@ -50,6 +50,26 @@ func (u *fakeUploader) DeleteFile(_ context.Context, fileID string) error {
 	return nil
 }
 
+type offsetUploader struct{ *fakeUploader }
+
+func (u *offsetUploader) UploadFileWithOffset(ctx context.Context, localPath, remoteKey, contentType string) (string, *int64, error) {
+	id, err := u.UploadFile(ctx, localPath, remoteKey, contentType)
+	offset := int64(37)
+	return id, &offset, err
+}
+
+func TestRecord_StoresVerifiedOffset(t *testing.T) {
+	up, ledger := &offsetUploader{&fakeUploader{}}, &memLedger{}
+	path := filepath.Join(t.TempDir(), "a.mp4")
+	writeSegment(t, path, 100)
+	w := &Writer{Uploader: func(context.Context, string) (Uploader, error) { return up, nil }, Ledger: ledger}
+	require.NoError(t, w.Record(context.Background(), "live1", path, time.Second))
+	row, err := ledger.Get("live1", "a.mp4")
+	require.NoError(t, err)
+	require.NotNil(t, row.CDNOffset)
+	require.EqualValues(t, 37, *row.CDNOffset)
+}
+
 func (u *fakeUploader) uploadCount() int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -136,6 +156,7 @@ func TestRecord_UploadsThenWritesRow(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, row)
 	require.Equal(t, "file-a", row.FileID)
+	require.Nil(t, row.CDNOffset)
 	require.EqualValues(t, 2048, row.SizeBytes)
 	require.EqualValues(t, 10000, row.DurationMS)
 	require.Equal(t, StatusUploaded, row.Status)

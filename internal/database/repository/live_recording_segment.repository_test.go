@@ -33,6 +33,7 @@ func recordingTestDB(t *testing.T) *gorm.DB {
 		next_attempt_at timestamptz, last_error text NOT NULL DEFAULT '',
 		created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
 		PRIMARY KEY (stream, segment_name))`).Error)
+	require.NoError(t, db.Exec("ALTER TABLE live_recording_segments ADD COLUMN IF NOT EXISTS cdn_offset bigint").Error)
 	require.NoError(t, db.Exec("DELETE FROM live_recording_segments WHERE stream LIKE 'repotest-%'").Error)
 
 	return db
@@ -41,6 +42,7 @@ func recordingTestDB(t *testing.T) *gorm.DB {
 func TestRecordingSegmentRoundTrip(t *testing.T) {
 	repo := NewLiveRecordingSegmentRepository(recordingTestDB(t))
 	next := time.Now().Add(time.Minute).UTC().Truncate(time.Microsecond)
+	offset := int64(37)
 
 	got, err := repo.Get("repotest-a", "x.mp4")
 	require.NoError(t, err)
@@ -56,15 +58,17 @@ func TestRecordingSegmentRoundTrip(t *testing.T) {
 	require.Equal(t, 2, got.Attempts)
 	require.WithinDuration(t, next, *got.NextAttemptAt, time.Millisecond)
 	require.Equal(t, "boom", got.LastError)
+	require.Nil(t, got.CDNOffset)
 
 	require.NoError(t, repo.Save(segmentcdn.Segment{
 		Stream: "repotest-a", Name: "x.mp4", Status: segmentcdn.StatusUploaded,
-		FileID: "file-1", SizeBytes: 77, DurationMS: 10000,
+		FileID: "file-1", CDNOffset: &offset, SizeBytes: 77, DurationMS: 10000,
 	}))
 	got, err = repo.Get("repotest-a", "x.mp4")
 	require.NoError(t, err)
 	require.Equal(t, segmentcdn.StatusUploaded, got.Status)
 	require.Equal(t, "file-1", got.FileID)
+	require.Equal(t, &offset, got.CDNOffset)
 	require.EqualValues(t, 77, got.SizeBytes)
 	require.Nil(t, got.NextAttemptAt, "a stored segment has nothing left to retry")
 	require.Empty(t, got.LastError)
@@ -73,9 +77,10 @@ func TestRecordingSegmentRoundTrip(t *testing.T) {
 // A try that failed after another process stored the segment must not undo it.
 func TestRecordingSegmentUploadedIsNeverMovedBack(t *testing.T) {
 	repo := NewLiveRecordingSegmentRepository(recordingTestDB(t))
+	offset := int64(55)
 	require.NoError(t, repo.Save(segmentcdn.Segment{
 		Stream: "repotest-b", Name: "y.mp4", Status: segmentcdn.StatusUploaded,
-		FileID: "file-2", SizeBytes: 5, DurationMS: 1000,
+		FileID: "file-2", CDNOffset: &offset, SizeBytes: 5, DurationMS: 1000,
 	}))
 
 	next := time.Now().Add(time.Minute)
@@ -92,6 +97,7 @@ func TestRecordingSegmentUploadedIsNeverMovedBack(t *testing.T) {
 	require.Equal(t, segmentcdn.StatusUploaded, got.Status)
 	require.Equal(t, "file-2", got.FileID)
 	require.EqualValues(t, 5, got.SizeBytes)
+	require.Equal(t, &offset, got.CDNOffset)
 }
 
 func TestRecordingSegmentSavedTwiceConcurrentlyIsOneRow(t *testing.T) {

@@ -41,6 +41,7 @@ type Segment struct {
 	Stream        string
 	Name          string
 	FileID        string
+	CDNOffset     *int64
 	SizeBytes     int64
 	DurationMS    int64
 	Status        string
@@ -60,6 +61,11 @@ type Ledger interface {
 type Uploader interface {
 	UploadFile(ctx context.Context, localPath, remoteKey, contentType string) (string, error)
 	DeleteFile(ctx context.Context, fileID string) error
+}
+
+// OffsetUploader reports an offset only when the storage provider knows it.
+type OffsetUploader interface {
+	UploadFileWithOffset(ctx context.Context, localPath, remoteKey, contentType string) (string, *int64, error)
 }
 
 // UploaderFor returns the uploader for a stream. A provider with one contract
@@ -146,7 +152,13 @@ func (w *Writer) Record(
 		return fmt.Errorf("open the uploader: %w", err)
 	}
 
-	fileID, err := uploader.UploadFile(ctx, segmentPath, path.Join(stream, name), contentType)
+	var fileID string
+	var offset *int64
+	if withOffset, ok := uploader.(OffsetUploader); ok {
+		fileID, offset, err = withOffset.UploadFileWithOffset(ctx, segmentPath, path.Join(stream, name), contentType)
+	} else {
+		fileID, err = uploader.UploadFile(ctx, segmentPath, path.Join(stream, name), contentType)
+	}
 	if err != nil {
 		return fmt.Errorf("upload %s: %w", name, err)
 	}
@@ -162,6 +174,7 @@ func (w *Writer) Record(
 		Stream:     stream,
 		Name:       name,
 		FileID:     fileID,
+		CDNOffset:  offset,
 		SizeBytes:  info.Size(),
 		DurationMS: duration.Milliseconds(),
 		Status:     StatusUploaded,

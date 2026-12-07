@@ -28,7 +28,7 @@ func (p *fakeProvider) DeleteFile(ctx context.Context, id string) error {
 }
 func (p *fakeProvider) Close() error { p.closed = true; return nil }
 
-// plainProvider cannot delete a single file (s3, cdn).
+// plainProvider cannot delete a single file (s3).
 type plainProvider struct{ hlss3uploader.StorageProvider }
 
 func (plainProvider) Name() string { return "s3" }
@@ -50,6 +50,30 @@ func (s *selectorLog) selectFn(up *fakeUploader) func(context.Context, hlss3uplo
 
 		return p, nil
 	}
+}
+
+type offsetProvider struct{ *fakeProvider }
+
+func (p *offsetProvider) UploadFileWithOffset(ctx context.Context, l, r, c string) (string, *int64, error) {
+	id, err := p.UploadFile(ctx, l, r, c)
+	offset := int64(23)
+	return id, &offset, err
+}
+
+func TestProviderCache_PreservesProviderOffset(t *testing.T) {
+	provider := &offsetProvider{&fakeProvider{up: &fakeUploader{}}}
+	cache := NewProviderCache(hlss3uploader.StorageConfig{}, func(context.Context, hlss3uploader.StorageConfig) (hlss3uploader.StorageProvider, error) {
+		return provider, nil
+	})
+	ledger := &memLedger{}
+	path := filepath.Join(t.TempDir(), "a.mp4")
+	writeSegment(t, path, 100)
+	w := &Writer{Uploader: cache.Get, Ledger: ledger}
+	require.NoError(t, w.Record(context.Background(), "live", path, time.Second))
+	row, err := ledger.Get("live", "a.mp4")
+	require.NoError(t, err)
+	require.NotNil(t, row.CDNOffset)
+	require.EqualValues(t, 23, *row.CDNOffset)
 }
 
 // Recordings get a contract of their own. The HLS cleanup deletes the contract

@@ -64,6 +64,14 @@ type providerUploader struct {
 	fileDeleter
 }
 
+func (p providerUploader) UploadFileWithOffset(ctx context.Context, localPath, remoteKey, contentType string) (string, *int64, error) {
+	if uploader, ok := p.StorageProvider.(OffsetUploader); ok {
+		return uploader.UploadFileWithOffset(ctx, localPath, remoteKey, contentType)
+	}
+	fileID, err := p.UploadFile(ctx, localPath, remoteKey, contentType)
+	return fileID, nil, err
+}
+
 // Get returns the uploader for a stream, building the provider the first time.
 func (c *ProviderCache) Get(ctx context.Context, stream string) (Uploader, error) {
 	c.mu.Lock()

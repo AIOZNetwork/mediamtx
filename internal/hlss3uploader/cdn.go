@@ -49,7 +49,7 @@ type zipHeader struct {
 		UncompressedSize   uint32 `json:"UncompressedSize"`
 		CompressedSize64   uint64 `json:"CompressedSize64"`
 		UncompressedSize64 uint64 `json:"UncompressedSize64"`
-		Offset             uint64 `json:"Offset"`
+		Offset             *uint64 `json:"Offset"`
 	} `json:"File"`
 }
 
@@ -380,11 +380,14 @@ func (h *CdnHelper) Uploads(
 
 	objects := make([]*Object, 0, len(rs.ZipHeader.File))
 	for _, file := range rs.ZipHeader.File {
+		if file.Offset == nil || *file.Offset > uint64(^uint64(0)>>1) {
+			return nil, 0, fmt.Errorf("zip header has invalid offset")
+		}
 		objects = append(
 			objects, &Object{
 				Name:   file.Name,
 				Id:     rs.FileRecord.ID,
-				Offset: int64(file.Offset),
+				Offset: int64(*file.Offset),
 				Size:   int64(file.UncompressedSize64),
 			},
 		)
@@ -469,10 +472,13 @@ func (h *CdnHelper) Upload(
 	if len(rs.ZipHeader.File) == 0 {
 		return nil, fmt.Errorf("zip header's file is empty")
 	}
+	if rs.ZipHeader.File[0].Offset == nil || *rs.ZipHeader.File[0].Offset > uint64(^uint64(0)>>1) {
+		return nil, fmt.Errorf("zip header has invalid offset")
+	}
 
 	return &Object{
 		Id:     rs.FileRecord.ID,
-		Offset: int64(rs.ZipHeader.File[0].Offset),
+		Offset: int64(*rs.ZipHeader.File[0].Offset),
 		Size:   int64(rs.ZipHeader.File[0].UncompressedSize64),
 	}, nil
 }
@@ -547,10 +553,13 @@ func (h *CdnHelper) PackUploadByte(ctx context.Context, name string, data []byte
 	if len(rs.ZipHeader.File) == 0 {
 		return nil, fmt.Errorf("zip header's file is empty")
 	}
+	if rs.ZipHeader.File[0].Offset == nil || *rs.ZipHeader.File[0].Offset > uint64(^uint64(0)>>1) {
+		return nil, fmt.Errorf("zip header has invalid offset")
+	}
 
 	return &Object{
 		Id:     rs.FileRecord.ID,
-		Offset: int64(rs.ZipHeader.File[0].Offset),
+		Offset: int64(*rs.ZipHeader.File[0].Offset),
 		Size:   int64(rs.ZipHeader.File[0].UncompressedSize64),
 		Name:   name,
 	}, nil
@@ -632,10 +641,13 @@ func (h *CdnHelper) UploadZip(
 	if len(rs.ZipHeader.File) == 0 {
 		return nil, fmt.Errorf("zip header's file is empty")
 	}
+	if rs.ZipHeader.File[0].Offset == nil || *rs.ZipHeader.File[0].Offset > uint64(^uint64(0)>>1) {
+		return nil, fmt.Errorf("zip header has invalid offset")
+	}
 
 	return &Object{
 		Id:     rs.FileRecord.ID,
-		Offset: int64(rs.ZipHeader.File[0].Offset),
+		Offset: int64(*rs.ZipHeader.File[0].Offset),
 		Size:   int64(rs.ZipHeader.File[0].UncompressedSize64),
 	}, nil
 }
@@ -1241,6 +1253,21 @@ func (p *CDNStorageProvider) UploadFile(ctx context.Context, localPath, remoteKe
 	p.keyToObj.Store(remoteKey, obj)
 	p.keyToObj.Store(etag, obj)
 	return etag, nil
+}
+
+// UploadFileWithOffset returns the CDN file ID and the offset reported by packUpload.
+func (p *CDNStorageProvider) UploadFileWithOffset(ctx context.Context, localPath, remoteKey, contentType string) (string, *int64, error) {
+	etag, err := p.UploadFile(ctx, localPath, remoteKey, contentType)
+	if err != nil {
+		return "", nil, err
+	}
+	obj, _ := p.getObject(etag)
+	return obj.Id, &obj.Offset, nil
+}
+
+// DeleteFile removes a single CDN file, including one whose ledger write failed.
+func (p *CDNStorageProvider) DeleteFile(ctx context.Context, fileID string) error {
+	return p.helper.Delete(ctx, &Object{Id: fileID})
 }
 
 // WaitReady implements ReadinessWaiter. It polls helper.GetFileRecord on a 500ms ticker
