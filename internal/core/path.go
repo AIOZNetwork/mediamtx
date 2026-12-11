@@ -23,6 +23,7 @@ import (
 	"github.com/bluenviron/mediamtx/internal/hooks"
 	"github.com/bluenviron/mediamtx/internal/logger"
 	"github.com/bluenviron/mediamtx/internal/recorder"
+	"github.com/bluenviron/mediamtx/internal/segmentcdn"
 	"github.com/bluenviron/mediamtx/internal/servers/hls/transcoder"
 	"github.com/bluenviron/mediamtx/internal/staticsources"
 	"github.com/bluenviron/mediamtx/internal/stream"
@@ -126,6 +127,7 @@ type path struct {
 	wg                       *sync.WaitGroup
 	externalCmdPool          *externalcmd.Pool
 	dvrService               *dvr.Service
+	segmentCDN               *segmentcdn.Service
 	parent                   pathParent
 
 	// accessed by pathManager only
@@ -1148,6 +1150,12 @@ func (pa *path) startRecording() {
 			}
 		},
 		OnSegmentComplete: func(segmentPath string, segmentDuration time.Duration) {
+			// Hand the segment to the CDN. It returns at once; the upload runs on
+			// its own goroutine, and the sweeper retries what this misses.
+			if pa.segmentCDN != nil {
+				pa.segmentCDN.OnSegmentComplete(segmentPath, segmentDuration)
+			}
+
 			if pa.conf.RunOnRecordSegmentComplete != "" {
 				env := pa.ExternalCmdEnv()
 				env["MTX_SEGMENT_PATH"] = segmentPath

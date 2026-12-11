@@ -412,6 +412,12 @@ type Conf struct {
 	// false: once per request.
 	HLSWatchBillOnce bool `json:"hlsWatchBillOnce"`
 
+	// RecordSegmentCDN sends every recorded segment to the CDN as it is closed,
+	// and keeps a row for it in live_recording_segments, so the API can build the
+	// recording from the CDN instead of from this host's disk. Needs
+	// storageProvider depin and a database. Default false: segments stay on disk.
+	RecordSegmentCDN bool `json:"recordSegmentCDN"`
+
 	// Storage Provider
 	StorageProvider   string `json:"storageProvider"`
 	S3Endpoint        string `json:"s3Endpoint"`

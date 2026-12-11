@@ -87,7 +87,7 @@ func TestCDNStorageProvider_DeleteFolder(t *testing.T) {
 
 func TestCDNStorageProvider_UploadFile(t *testing.T) {
 	expectedFileID := "test-file-uuid-001"
-	expectedOffset := uint64(0)
+	expectedOffset := uint64(37)
 	expectedSize := uint64(1024)
 
 	cdnServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -118,11 +118,11 @@ func TestCDNStorageProvider_UploadFile(t *testing.T) {
 						UncompressedSize   uint32 `json:"UncompressedSize"`
 						CompressedSize64   uint64 `json:"CompressedSize64"`
 						UncompressedSize64 uint64 `json:"UncompressedSize64"`
-						Offset             uint64 `json:"Offset"`
+						Offset             *uint64 `json:"Offset"`
 					}{
 						{
 							Name:               part.FileName(),
-							Offset:             expectedOffset,
+							Offset:             &expectedOffset,
 							UncompressedSize64: expectedSize,
 						},
 					},
@@ -156,6 +156,24 @@ func TestCDNStorageProvider_UploadFile(t *testing.T) {
 	require.Equal(t, expectedFileID, obj.Id)
 	require.Equal(t, int64(expectedOffset), obj.Offset)
 	require.Equal(t, int64(expectedSize), obj.Size)
+	fileID, offset, err := p.UploadFileWithOffset(context.Background(), localFile, remoteKey, "video/mp4")
+	require.NoError(t, err)
+	require.Equal(t, expectedFileID, fileID)
+	require.NotNil(t, offset)
+	require.Equal(t, int64(expectedOffset), *offset)
+}
+
+func TestCDNStorageProvider_RejectsMissingOffset(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"FileRecord":{"ID":"file"},"ZipHeader":{"File":[{"UncompressedSize64":3}]}}`)
+	}))
+	defer server.Close()
+	p, err := NewCDNStorageProvider(server.URL, "https://hub.aioz.network", "")
+	require.NoError(t, err)
+	localFile := filepath.Join(t.TempDir(), "segment.mp4")
+	require.NoError(t, os.WriteFile(localFile, []byte("abc"), 0o600))
+	_, _, err = p.UploadFileWithOffset(context.Background(), localFile, "segment.mp4", "video/mp4")
+	require.Error(t, err)
 }
 
 func TestCDNStorageProvider_GetLink_And_Cache(t *testing.T) {
